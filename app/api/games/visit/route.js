@@ -3,6 +3,7 @@ import { revalidatePath } from 'next/cache';
 import { after } from 'next/server';
 import { refreshReviewTranslations } from '@/lib/game-review-refresh';
 import { isBotUserAgent } from '@/lib/bot-detect.mjs';
+import { isOverseasRequest } from '@/lib/visit-country.mjs';
 
 export const maxDuration = 120;
 // Read-only waiters: this path never calls Meta or reserves a fetch budget.
@@ -19,6 +20,10 @@ export async function POST(request) {
   if (!origin || origin !== new URL(request.url).origin) return Response.json({error:'forbidden'},{status:403});
   if (isBotUserAgent(request.headers.get('user-agent'))) {
     return Response.json({skipped:'bot'},{headers:{'Cache-Control':'no-store'}});
+  }
+  // 예약(claim) 전에 끝내야 한도와 방문 기록을 쓰지 않는다.
+  if (isOverseasRequest(request.headers)) {
+    return Response.json({skipped:'overseas'},{headers:{'Cache-Control':'no-store'}});
   }
   const { gameId, visitId, attempt = 0 } = await request.json().catch(() => ({}));
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(gameId || '')) {

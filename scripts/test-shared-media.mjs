@@ -4,6 +4,7 @@ import {gameMediaNeedsRenewal,needsMediaRenewal,mediaRenewalPatches,refreshIsPen
 import {visitCurrency,metaProductUrl,refreshInlineMedia,hasExpiredInlineMedia} from '../lib/game-visit-policy.mjs';
 import {visitDeferral} from '../lib/visit-deferral-policy.mjs';
 import {snapshotFailure,metaWasBlocked} from '../lib/meta-fetch-result.mjs';
+import {isOverseasRequest} from '../lib/visit-country.mjs';
 const now=Date.now();
 const signed=(seconds,path='a.mp4')=>`https://cdn.example/${path}?oe=${Math.floor((now+seconds*1000)/1000).toString(16)}`;
 const old=signed(-60), fresh=signed(86400);
@@ -86,7 +87,7 @@ let routeRows=[{url:fresh}], routeCalls=0, dbCalls=0;
 const routeDeps={
   NextResponse:{json:(body,options)=>Response.json(body,options)},
   adminRest:async path=>{dbCalls++;return path.startsWith('games?')?[{id:'game'}]:routeRows;},
-  isBotUserAgent:ua=>!ua||/bot/i.test(ua), needsMediaRenewal,
+  isBotUserAgent:ua=>!ua||/bot/i.test(ua), isOverseasRequest, needsMediaRenewal,
   refreshGameOnVisit:async()=>{routeCalls++;return {pending:true};},
   getVisitRefreshStatus:async()=>({pending:true}),
   revalidatePath:()=>{},after:()=>{},refreshReviewTranslations:()=>{},

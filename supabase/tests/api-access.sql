@@ -26,6 +26,35 @@ DO $test$ DECLARE result jsonb; finished jsonb; BEGIN
   IF (SELECT count(*) FROM public.visit_refresh_decisions) <> 1 THEN RAISE EXCEPTION 'Refresh log missing'; END IF;
 END $test$;
 
+-- "가격 확인" 시각: 가격이 그대로여도 새로 찍고, 가격을 확인하지 못했으면 그대로 둔다.
+DO $test$
+DECLARE
+  gid constant uuid := '00000000-0000-4000-8000-000000000001';
+  old_time constant timestamptz := '2026-01-01 00:00+00';
+  seen timestamptz; result jsonb; history bigint; step record;
+BEGIN
+  SELECT count(*) INTO history FROM public.price_history WHERE game_id=gid;
+  FOR step IN SELECT * FROM (VALUES
+    ('같은 가격',       true,  '{"currency":"KRW","price":9000,"original_price":10000}'::jsonb, true),
+    ('통화 불일치',     true,  '{"currency":"USD","price":9000}'::jsonb,                        false),
+    ('가격 없음',       true,  '{"outcome":"price_unavailable_or_currency_mismatch"}'::jsonb,   false),
+    ('조회 실패',       true,  '{"outcome":"refresh_failed"}'::jsonb,                           false),
+    ('미디어만 갱신',   false, '{"currency":"KRW","price":9000}'::jsonb,                        false)
+  ) AS v(label,daily,observation,updates) LOOP
+    UPDATE public.games SET price_checked_at=old_time WHERE id=gid;
+    UPDATE public.game_visit_refresh SET attempted_at=now(),refresh_daily=step.daily,completed_at=NULL WHERE game_id=gid;
+    result := public.finish_game_visit_refresh(gid,now(),step.observation);
+    SELECT price_checked_at INTO seen FROM public.games WHERE id=gid;
+    IF seen IS DISTINCT FROM (CASE WHEN step.updates THEN now() ELSE old_time END) THEN
+      RAISE EXCEPTION '가격 확인 시각이 잘못됨: % → %', step.label, seen;
+    END IF;
+    IF (result->>'changed')::boolean IS DISTINCT FROM step.updates THEN RAISE EXCEPTION '화면 새로고침 신호가 잘못됨: %', step.label; END IF;
+    IF (result->>'price_changed')::boolean THEN RAISE EXCEPTION '가격이 그대로인데 바뀐 것으로 처리됨: %', step.label; END IF;
+  END LOOP;
+  IF (SELECT count(*) FROM public.price_history WHERE game_id=gid) <> history THEN RAISE EXCEPTION '가격이 그대로인데 이력이 늘어남'; END IF;
+  IF (SELECT current_price FROM public.games WHERE id=gid) <> 9000 THEN RAISE EXCEPTION '가격이 바뀌면 안 됨'; END IF;
+END $test$;
+
 SET LOCAL ROLE anon;
 DO $test$ BEGIN
   IF (SELECT count(*) FROM public.games) <> 1 THEN RAISE EXCEPTION 'Public active-game policy failed'; END IF;

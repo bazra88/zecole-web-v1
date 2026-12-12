@@ -39,7 +39,7 @@ begin
   claim := public.claim_game_visit_refresh(g.id,false);
   result := public.finish_game_visit_refresh(g.id,(claim->>'attempted_at')::timestamptz,
     jsonb_build_object('currency','USD','price',g.usd_price,'rating',g.rating,'review_count',g.review_count));
-  if (result->>'changed')::boolean then raise exception 'omitted offer fields changed unchanged USD game'; end if;
+  if (result->>'price_changed')::boolean then raise exception 'omitted offer fields changed unchanged USD game'; end if;
   if (select count(*) from public.price_history where game_id=g.id) <> before_count then raise exception 'unchanged USD appended history'; end if;
   if (select meta_store_original_price from public.games where id=g.id) is distinct from g.meta_store_original_price then raise exception 'omitted original cleared sale'; end if;
   update public.game_visit_refresh set attempted_at=now()-interval '25 hours',daily_attempted_at=now()-interval '25 hours' where game_id=g.id;

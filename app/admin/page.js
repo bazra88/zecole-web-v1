@@ -12,6 +12,8 @@ import AdminGameControls from "./AdminGameControls";
 import { logoutAction } from "./actions";
 
 export const dynamic = "force-dynamic";
+// 게임 등록(조회·번역·썸네일 저장, 실패 시 예비 서버 재시도)이 이 경로의 서버 액션으로 실행된다.
+export const maxDuration = 180;
 
 const PAGE_SIZE = 50;
 

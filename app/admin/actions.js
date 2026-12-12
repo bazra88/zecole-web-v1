@@ -5,6 +5,9 @@ import { redirect } from "next/navigation";
 import { adminIsConfigured, clearAdminSession, createAdminSession, requireAdmin, verifyAdminPassword } from "@/lib/admin-auth";
 import { adminRest } from "@/lib/admin-supabase";
 import { inspectMetaStoreUrl } from "@/lib/meta-store-import";
+import { importGame } from "@/lib/game-import.mjs";
+import { fetchSeoulHtml, seoulRecentlyBlocked } from "@/lib/kr-snapshot.mjs";
+import { parseKrw, relayApp } from "@/lib/meta-collect.mjs";
 
 export async function loginAction(_previous, formData) {
   if (!adminIsConfigured()) return { error: "관리자 환경변수를 먼저 설정해 주세요." };
@@ -18,30 +21,65 @@ export async function logoutAction() {
   redirect("/admin");
 }
 
-// 이 액션은 Vercel(미국 IP)에서 실행되지만 메타스토어는 요청 IP 국가로 통화/가격을
-// 정하기 때문에 여기서 직접 스크래핑하면 KRW를 못 받는다. 그래서 실제 수집은 한국
-// 클라우드 서버(서울)에 상시 구동 중인 API(scripts/import-api-server.mjs)에 위임하고,
-// 이 액션은 그 결과를 기다렸다가 캐시만 갱신한다.
+// 예비 경로: 가비아 한국 서버(scripts/import-api-server.mjs)에 등록 전체를 맡긴다.
+// 2026-12 전환 기간에만 쓰며, 가비아를 해지하면 IMPORT_API_URL과 함께 지운다.
+async function importThroughGabia(metaStoreUrl) {
+  const apiUrl = process.env.IMPORT_API_URL;
+  const apiSecret = process.env.IMPORT_API_SECRET;
+  if (!apiUrl || !apiSecret) throw new Error("서울 조회에 실패했고 예비 서버도 설정되지 않았습니다.");
+  const response = await fetch(`${apiUrl.replace(/\/+$/, "")}/import-game`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${apiSecret}` },
+    body: JSON.stringify({ meta_store_url: metaStoreUrl }),
+    signal: AbortSignal.timeout(60_000),
+  });
+  const result = await response.json().catch(() => null);
+  if (!response.ok || !result?.success) throw new Error(result?.error || `수집 서버 요청 실패 (${response.status})`);
+  return result;
+}
+
+// 메타스토어는 요청 IP 국가로 통화/가격을 정하므로 Vercel(미국 IP)에서 직접 조회하면 KRW를
+// 못 받는다. 페이지 조회만 서울 지역 Supabase 함수에 맡기고 해석·저장은 여기서 한다.
+// 조회 단계에서 실패했을 때만(=아직 DB에 쓰기 전) 가비아로 넘긴다.
+async function importFromKorea(metaStoreUrl) {
+  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL?.replace(/\/+$/, "");
+  const secretKey = process.env.SUPABASE_SECRET_KEY;
+  // 방문 갱신에서 서울 경로가 최근 Meta에 막혔으면 다시 두드리지 않는다.
+  if (process.env.IMPORT_API_URL && await seoulRecentlyBlocked(adminRest)) return importThroughGabia(metaStoreUrl);
+  let snapshotFailed = false;
+  try {
+    return await importGame({ meta_store_url: metaStoreUrl }, {
+      rest: adminRest, supabaseUrl, secretKey,
+      storageBucket: process.env.NEXT_PUBLIC_SUPABASE_STORAGE_BUCKET || "game-images",
+      fetchHtml: async ({ metaId }) => {
+        try {
+          const html = await fetchSeoulHtml({ meta_id: metaId }, { supabaseUrl, secretKey });
+          const relay = relayApp(html, metaId);
+          if (!relay) throw new Error("kr_snapshot_unusable");
+          // 외화가 나오면 한국 조회가 아니다. 그대로 저장하면 원화 가격이 지워지고 지역락으로 잘못 바뀐다.
+          // (한국에서 안 파는 게임은 한국 IP에서 가격이 비어 있어 여기에 걸리지 않는다.)
+          const { currency } = parseKrw(html, metaId, relay);
+          if (currency && currency !== "KRW") throw new Error("kr_snapshot_wrong_currency");
+          return html;
+        } catch (error) { snapshotFailed = true; throw error; }
+      },
+    });
+  } catch (error) {
+    if (!snapshotFailed) throw error;
+    console.warn("[admin-import] 서울 함수 실패, 가비아로 재시도:", error.message);
+    return importThroughGabia(metaStoreUrl);
+  }
+}
+
 export async function importGameAction(_previous, formData) {
   try {
     await requireAdmin();
     const metaStoreUrl = String(formData.get("meta_store_url") || "").trim();
     if (!metaStoreUrl) return { error: "Meta 스토어 게임 링크를 입력해 주세요." };
 
-    const apiUrl = process.env.IMPORT_API_URL;
-    const apiSecret = process.env.IMPORT_API_SECRET;
-    if (!apiUrl || !apiSecret) return { error: "IMPORT_API_URL/IMPORT_API_SECRET 환경변수가 설정되지 않았습니다." };
+    const result = await importFromKorea(metaStoreUrl);
 
-    const response = await fetch(`${apiUrl.replace(/\/+$/, "")}/import-game`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", Authorization: `Bearer ${apiSecret}` },
-      body: JSON.stringify({ meta_store_url: metaStoreUrl }),
-      signal: AbortSignal.timeout(60_000),
-    });
-    const result = await response.json().catch(() => null);
-    if (!response.ok || !result?.success) return { error: result?.error || `수집 서버 요청 실패 (${response.status})` };
-
-    // 서울 서버는 항상 한국 IP로만 접속하므로 한국 스토어에 없는(지역락) 게임은
+    // 서울 경로는 항상 한국 IP로만 접속하므로 한국 스토어에 없는(지역락) 게임은
     // krw_store_available이 true가 안 되고 가격도 못 가져온다. 이때만 Vercel의
     // 미국 IP로 한 번 더 조회해서 USD 가격을 보완한다 — 실패해도 등록 자체는
     // 이미 끝난 상태라 무시하고 넘어간다(프론트는 "가격 확인"으로 표시됨).

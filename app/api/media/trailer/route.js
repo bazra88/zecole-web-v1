@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { adminRest } from '@/lib/admin-supabase';
 import { isBotUserAgent } from '@/lib/bot-detect.mjs';
+import { isOverseasRequest } from '@/lib/visit-country.mjs';
 import { needsMediaRenewal } from '@/lib/shared-media-policy.mjs';
 import { refreshGameOnVisit, getVisitRefreshStatus } from '@/lib/game-visit-refresh';
 import { revalidatePath } from 'next/cache';
@@ -27,6 +28,8 @@ export async function GET(request) {
       const state=await getVisitRefreshStatus(gameId);
       return reply({pending:state.pending},state.pending?202:503);
     }
+    // 저장된 주소가 살아 있으면 위에서 이미 돌려줬다. 해외 접속은 새 조회만 하지 않는다.
+    if (isOverseasRequest(request.headers)) return reply({error:'영상 주소를 갱신하지 못했습니다. 잠시 후 다시 확인해 주세요.'},503);
     const result=await refreshGameOnVisit(gameId,{mediaOnly:true});
     if(result.reviews?.length) after(async()=>{
       try { await refreshReviewTranslations(gameId,result.reviews); }

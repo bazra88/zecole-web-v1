@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
+import {isOverseasRequest} from '../lib/visit-country.mjs';
 const source=(await readFile(new URL('../app/api/games/visit/route.js',import.meta.url),'utf8'))
   .replace(/^import .*;\r?\n/gm,'').replace(/export /g,'');
 const calls=[];
 const deps={refreshGameOnVisit:async(...args)=>{calls.push(args);return {skipped:true};},
   getVisitRefreshStatus:async()=>({pending:false}),revalidatePath:()=>{},after:()=>{},
-  refreshReviewTranslations:()=>{},isBotUserAgent:ua=>!ua||/bot/i.test(ua)};
+  refreshReviewTranslations:()=>{},isBotUserAgent:ua=>!ua||/bot/i.test(ua),isOverseasRequest};
 const {POST}=new Function(...Object.keys(deps),`${source};return {POST};`)(...Object.values(deps));
 const gameId='00000000-0000-4000-8000-000000000001',visitId='00000000-0000-4000-8000-000000000002';
 const req=(body,headers={})=>new Request('https://zecole.store/api/games/visit',{

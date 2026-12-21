@@ -1,6 +1,6 @@
 import Link from "next/link";
 
-// 가격·행사·반품 기간은 Meta 공식 스토어(meta.com/kr/ai-glasses) 2026-11-25 확인 기준.
+// 가격·행사·반품 기간은 Meta 공식 스토어(meta.com/kr/ai-glasses) 2026-12-21 확인 기준.
 // 행사가 끝나면 아래 시각이 지난 뒤 할인 표시가 자동으로 사라진다(5분 단위로 다시 그림).
 export const revalidate = 300;
 
@@ -15,10 +15,17 @@ const AFFILIATE_LINKS = {
   wayfarer3: "https://metacreator.pxf.io/YVe30O",
   zena3: "https://metacreator.pxf.io/qWMXon",
   aviator3: "https://metacreator.pxf.io/9Vkaqe",
+  // Meta 안경(2026-12-21 추가): 제휴 링크를 받으면 채운다. 비어 있으면 해당 모델의 공식 상품 페이지로 연결된다.
+  adventurer: "",
+  capri: "",
+  nova: "",
+  fury: "",
 };
 
-// 블랙프라이데이 할인: 공식 안내는 "할인은 11월 30일"(시각 미공지) → 한국 시간 11월 30일 끝까지 표시.
-const SALE = { percent: 25, endsAt: "2026-11-30T23:59:59+09:00", endLabel: "11월 30일" };
+// 홀리데이 할인: 공식 배너 "다음 날짜까지 시즌 한정 혜택을 이용하세요 12월 27일"(시각 미공지)
+// → 한국 시간 12월 27일 끝까지 표시. 할인율은 제품마다 정가·할인가로 계산한다
+// (Ray-Ban Meta 2세대 25%, Meta 안경 Capri·Nova·Fury 15%).
+const SALE = { percent: 25, endsAt: "2026-12-27T23:59:59+09:00", endLabel: "12월 27일", tag: "HOLIDAY", name: "홀리데이 할인" };
 // 연말 반품 기간 연장: 제품 페이지 "2027년 1월 31일까지 무료 반품". 끝나면 평소 30일만 표시.
 const EXTENDED_RETURN = { endsAt: "2027-01-31T23:59:59+09:00", label: "2027년 1월 31일" };
 
@@ -61,7 +68,43 @@ const PRODUCTS = [
     price: 740000, salePrice: null,
     url: `${OFFICIAL}/ray-ban-meta-gen-3-aviator-havana-brown-transitions/`,
   },
+  // Meta 안경: 공식 스토어 "모든 제품" 목록의 시작가·할인가(2026-12-21). 한정판(Starfire·Lisa 에디션)은 제외.
+  {
+    key: "adventurer", gen: "meta", name: "Adventurer", image: "/rayban/meta-adventurer.webp",
+    desc: "스탠다드·라지 두 가지 크기. Meta AI 안경 중 가장 낮은 시작 가격",
+    price: 400000, salePrice: null,
+    url: `${OFFICIAL}/meta-glasses/adventurer-tortoise-brown/`,
+  },
+  {
+    key: "capri", gen: "meta", name: "Capri", image: "/rayban/meta-capri.webp",
+    desc: "끝이 살짝 올라간 캣아이 프레임",
+    price: 480000, salePrice: 408000,
+    url: `${OFFICIAL}/meta-glasses/capri-espresso-tortoise-clear/`,
+  },
+  {
+    key: "nova", gen: "meta", name: "Nova", image: "/rayban/meta-nova.webp",
+    desc: "스탠다드·스몰 두 가지 크기. Transitions® 렌즈도 고를 수 있어요",
+    price: 480000, salePrice: 408000,
+    url: `${OFFICIAL}/meta-glasses/nova-honey-tortoise-graphite-green-transitions/`,
+  },
+  {
+    key: "fury", gen: "meta", name: "Fury", image: "/rayban/meta-fury.webp",
+    desc: "그라데이션·편광·Transitions® 등 렌즈 선택이 다양해요",
+    price: 480000, salePrice: 408000,
+    url: `${OFFICIAL}/meta-glasses/fury-racing-green-blue-atlantic/`,
+  },
 ];
+
+// 제품 묶음: 화면에 이 순서로 보여 준다.
+const GROUPS = [
+  { gen: 2, title: "Ray-Ban Meta (Gen 2)", alt: "Ray-Ban Meta {name} (Gen 2)" },
+  { gen: 3, title: "Ray-Ban Meta (Gen 3)", alt: "Ray-Ban Meta {name} (Gen 3)" },
+  { gen: "meta", title: "Meta 안경", alt: "Meta {name} AI 안경" },
+];
+
+function salePercent(product) {
+  return product.salePrice ? Math.round((1 - product.salePrice / product.price) * 100) : 0;
+}
 
 const FEATURES = [
   { icon: "📸", title: "핸즈프리 촬영", body: "12MP 광각 카메라로 사진, 최대 3K 30fps 동영상을 찍어요. 말 한마디나 버튼 한 번이면 돼요." },
@@ -77,7 +120,8 @@ function won(value) {
 }
 
 function buyLink(key, fallback) {
-  return AFFILIATE_LINKS[key] || AFFILIATE_LINKS.DEFAULT || fallback;
+  // 모델별 제휴 링크 → 모델의 공식 상품 페이지 → 공식 목록 순서로 쓴다.
+  return AFFILIATE_LINKS[key] || fallback || AFFILIATE_LINKS.DEFAULT;
 }
 
 export default function Page() {
@@ -87,6 +131,7 @@ export default function Page() {
   const hasAffiliate = Object.values(AFFILIATE_LINKS).some(Boolean);
   const lowest = Math.min(...PRODUCTS.map((p) => (saleOn && p.salePrice) || p.price));
   const featured = PRODUCTS[0];
+  const capriProduct = PRODUCTS.find((p) => p.key === "capri");
 
   return (
     <main className="container page quest-guide rbm-guide">
@@ -102,8 +147,8 @@ export default function Page() {
           <div className="quest-hero-benefits">
             {saleOn ? (
               <div className="hero-benefit">
-                <div className="hero-benefit-value">{SALE.percent}% 할인</div>
-                <div className="hero-benefit-label">{SALE.endLabel}까지 · 2세대 전 모델</div>
+                <div className="hero-benefit-value">최대 {SALE.percent}% 할인</div>
+                <div className="hero-benefit-label">{SALE.endLabel}까지 · Ray-Ban Meta 2세대 · Meta 안경</div>
               </div>
             ) : (
               <div className="hero-benefit">
@@ -124,11 +169,11 @@ export default function Page() {
 
       {saleOn ? (
         <a className="rbm-sale-band" href={buyLink(featured.key, featured.url)} target="_blank" rel="noopener noreferrer sponsored">
-          <span className="rbm-sale-tag">BLACK FRIDAY</span>
+          <span className="rbm-sale-tag">{SALE.tag}</span>
           <span className="rbm-sale-text">
-            <b>Ray-Ban Meta 2세대 {SALE.percent}% 할인</b>
+            <b>Ray-Ban Meta 2세대 {SALE.percent}% · Meta 안경 {salePercent(capriProduct)}% {SALE.name}</b>
             <span>
-              {won(featured.price)} → <strong>{won(featured.salePrice)}</strong> · {SALE.endLabel}까지, 일 년 중 가장 낮은 가격
+              {won(featured.price)} → <strong>{won(featured.salePrice)}</strong> · {SALE.endLabel}까지
             </span>
           </span>
           <span className="quest-arrow">→</span>
@@ -145,14 +190,16 @@ export default function Page() {
             프레임·렌즈 색상에 따라 달라질 수 있어요
           </p>
         </div>
-        {[2, 3].map((gen) => (
+        {GROUPS.map(({ gen, title, alt }) => (
           <div key={gen} className="rbm-gen">
             <div className="rbm-gen-head">
-              <h3>Ray-Ban Meta (Gen {gen})</h3>
+              <h3>{title}</h3>
               <span>
                 {gen === 2
                   ? saleOn ? `지금 ${SALE.percent}% 할인 중 · 가성비 추천` : "배터리 최대 8시간 · 가성비 추천"
-                  : "최신 모델 · 배터리 최대 9시간"}
+                  : gen === 3
+                    ? "최신 모델 · 배터리 최대 9시간"
+                    : saleOn ? `Capri·Nova·Fury ${salePercent(capriProduct)}% 할인 중 · Meta AI · 3K 동영상 · 12MP 카메라` : "Meta AI · 3K 동영상 · 12MP 카메라"}
               </span>
             </div>
             <div className="rbm-product-grid">
@@ -167,8 +214,8 @@ export default function Page() {
                     rel="noopener noreferrer sponsored"
                   >
                     <div className="rbm-product-art">
-                      <img src={product.image} alt={`Ray-Ban Meta ${product.name} (Gen ${gen})`} loading="lazy" />
-                      {onSale ? <span className="rbm-product-badge">-{SALE.percent}%</span> : null}
+                      <img src={product.image} alt={alt.replace("{name}", product.name)} loading="lazy" />
+                      {onSale ? <span className="rbm-product-badge">-{salePercent(product)}%</span> : null}
                     </div>
                     <div className="rbm-product-body">
                       <div className="rbm-product-name">{product.name}</div>
@@ -308,7 +355,7 @@ export default function Page() {
           </div>
         </div>
         <div className="quest-buy-buttons">
-          {PRODUCTS.filter((p) => p.key === "wayfarer2" || p.key === "wayfarer3").map((product) => (
+          {PRODUCTS.filter((p) => ["wayfarer2", "wayfarer3", "capri"].includes(p.key)).map((product) => (
             <a
               key={product.key}
               className="quest-buy-btn"
@@ -317,9 +364,9 @@ export default function Page() {
               rel="noopener noreferrer sponsored"
             >
               <span>
-                Ray-Ban Meta Gen {product.gen} 구매하기
+                {product.gen === "meta" ? "Meta 안경 구매하기" : `Ray-Ban Meta Gen ${product.gen} 구매하기`}
                 <span className="quest-buy-btn-price">
-                  {saleOn && product.salePrice ? `${won(product.salePrice)} (${SALE.percent}% 할인)` : won(product.price)}
+                  {saleOn && product.salePrice ? `${won(product.salePrice)}~ (${salePercent(product)}% 할인)` : `${won(product.price)}~`}
                 </span>
               </span>
               <span className="quest-arrow">→</span>

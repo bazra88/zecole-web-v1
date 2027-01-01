@@ -1,6 +1,7 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { chromium } from "playwright";
+import { classifyMissing } from "./horizon-plus-guard.mjs";
 
 const root = process.cwd();
 const reportDir = resolve(root, "data", "horizon-plus");
@@ -177,16 +178,23 @@ const baselineCounts = Object.fromEntries(Object.keys(SOURCES).map((category) =>
 const minimumFailures = Object.entries(MINIMUMS).filter(([category, minimum]) => counts[category] < minimum).map(([category, minimum]) => ({ category, reason: "minimum", expected: minimum, actual: counts[category] }));
 const suddenDrops = Object.keys(SOURCES).filter((category) => baselineCounts[category] && counts[category] < baselineCounts[category] - Math.max(3, Math.ceil(baselineCounts[category] * 0.15))).map((category) => ({ category, reason: "sudden_drop", expected: baselineCounts[category], actual: counts[category] }));
 const collectedMetaIds = Object.fromEntries(Object.entries(collected).map(([category, rows]) => [category, new Set(rows.map((row) => String(row.meta_id)))]));
-const sameMonthMissing = previousCurrent.length ? Object.keys(SOURCES).flatMap((category) => {
-  const missingMetaIds = previousCurrent
-    .filter((row) => row.category === category)
+const missingFromMonth = previousCurrent.length ? Object.keys(SOURCES).flatMap((category) => {
+  const savedRows = previousCurrent.filter((row) => row.category === category);
+  const missingMetaIds = savedRows
     .map((row) => noteMetaId(row.note))
     .filter(Boolean)
     .filter((metaId) => !collectedMetaIds[category].has(metaId));
-  return missingMetaIds.length ? [{ category, reason: "same_month_missing", expected: baselineCounts[category], actual: counts[category], missing_meta_ids: missingMetaIds }] : [];
+  const decision = classifyMissing({ category, savedCount: savedRows.length, missingCount: missingMetaIds.length, attemptCounts: collectionAttempts[category] });
+  return missingMetaIds.length ? [{ category, decision, reason: "same_month_missing", expected: baselineCounts[category], actual: counts[category], missing_meta_ids: missingMetaIds }] : [];
 }) : [];
+const sameMonthMissing = missingFromMonth.filter((item) => item.decision === "blocked");
+// 막히더라도 무엇이 달라졌는지 알 수 있게 읽은 목록과 새로 보인 게임을 보고서에 항상 남긴다.
+const savedMetaIds = new Set(previousCurrent.map((row) => `${row.category}:${noteMetaId(row.note)}`));
+const addedThisRun = previousCurrent.length ? Object.entries(collected).flatMap(([category, rows]) => rows.filter((row) => !savedMetaIds.has(`${category}:${row.meta_id}`)).map((row) => ({ category, ...row }))) : [];
 const invalid = [...minimumFailures, ...suddenDrops, ...sameMonthMissing];
-const report = { generated_at: new Date().toISOString(), month, mode: apply ? "apply" : "dry_run", sources: SOURCES, minimums: MINIMUMS, counts, collection_attempts: collectionAttempts, baseline_month: baselineMonth || null, baseline_counts: baselineCounts, status: invalid.length ? "invalid_source" : "ready", invalid, matched: 0, unmatched: [], inserted: 0 };
+const report = { generated_at: new Date().toISOString(), month, mode: apply ? "apply" : "dry_run", sources: SOURCES, minimums: MINIMUMS, counts, collection_attempts: collectionAttempts, baseline_month: baselineMonth || null, baseline_counts: baselineCounts, status: invalid.length ? "invalid_source" : "ready", invalid, accepted_removals: missingFromMonth.filter((item) => item.decision === "accepted"), added_this_run: addedThisRun, collected, matched: 0, unmatched: [], inserted: 0 };
+for (const item of addedThisRun) console.log(`새로 보임: ${item.category} ${item.name} (${item.meta_id})`);
+for (const item of missingFromMonth) console.log(`빠짐(${item.decision === "accepted" ? "정상 변경" : "저장 중단"}): ${item.category} ${item.missing_meta_ids.join(", ")}`);
 if (invalid.length) {
   await writeFile(resolve(reportDir, "latest-report.json"), `${JSON.stringify(report, null, 2)}\n`, "utf8");
   throw new Error(`불완전한 Meta 응답: ${invalid.map((item) => `${item.category}=${item.actual} (${item.reason})`).join(", ")}`);

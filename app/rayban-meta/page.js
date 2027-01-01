@@ -1,6 +1,6 @@
 import Link from "next/link";
 
-// 가격·행사·반품 기간은 Meta 공식 스토어(meta.com/kr/ai-glasses) 2026-12-21 확인 기준.
+// 가격·행사·반품 기간은 Meta 공식 스토어(meta.com/kr/ai-glasses) 2027-01-01 확인 기준.
 // 행사가 끝나면 아래 시각이 지난 뒤 할인 표시가 자동으로 사라진다(5분 단위로 다시 그림).
 export const revalidate = 300;
 
@@ -15,17 +15,17 @@ const AFFILIATE_LINKS = {
   wayfarer3: "https://metacreator.pxf.io/YVe30O",
   zena3: "https://metacreator.pxf.io/qWMXon",
   aviator3: "https://metacreator.pxf.io/9Vkaqe",
-  // Meta 안경(2026-12-21 추가): 제휴 링크를 받으면 채운다. 비어 있으면 해당 모델의 공식 상품 페이지로 연결된다.
-  adventurer: "",
-  capri: "",
-  nova: "",
-  fury: "",
+  // Meta 안경(2027-01-01 입력)
+  adventurer: "https://metacreator.pxf.io/k4Bvxd",
+  capri: "https://metacreator.pxf.io/1Gqk4m",
+  nova: "https://metacreator.pxf.io/gRZ739",
+  fury: "https://metacreator.pxf.io/oNEvrm",
 };
 
-// 홀리데이 할인: 공식 배너 "다음 날짜까지 시즌 한정 혜택을 이용하세요 12월 27일"(시각 미공지)
-// → 한국 시간 12월 27일 끝까지 표시. 할인율은 제품마다 정가·할인가로 계산한다
-// (Ray-Ban Meta 2세대 25%, Meta 안경 Capri·Nova·Fury 15%).
-const SALE = { percent: 25, endsAt: "2026-12-27T23:59:59+09:00", endLabel: "12월 27일", tag: "HOLIDAY", name: "홀리데이 할인" };
+// 홀리데이 할인: 12월 27일 종료 예정이었으나 공식 스토어가 "할인 기간 연장"으로 바꿈(2027-01-01 확인, 새 종료일 미공지).
+// endsAt은 공식 종료일이 아니라, 끝난 할인을 계속 보여 주지 않으려고 둔 자동 숨김 시각이다. 연장이 확인되면 늦춘다.
+// 할인율은 제품마다 정가·할인가로 계산한다(Ray-Ban Meta 2세대 25%, Meta 안경 15%).
+const SALE = { percent: 25, endsAt: "2027-01-04T23:59:59+09:00", tag: "HOLIDAY", name: "홀리데이 할인" };
 // 연말 반품 기간 연장: 제품 페이지 "2027년 1월 31일까지 무료 반품". 끝나면 평소 30일만 표시.
 const EXTENDED_RETURN = { endsAt: "2027-01-31T23:59:59+09:00", label: "2027년 1월 31일" };
 
@@ -68,12 +68,14 @@ const PRODUCTS = [
     price: 740000, salePrice: null,
     url: `${OFFICIAL}/ray-ban-meta-gen-3-aviator-havana-brown-transitions/`,
   },
-  // Meta 안경: 공식 스토어 "모든 제품" 목록의 시작가·할인가(2026-12-21). 한정판(Starfire·Lisa 에디션)은 제외.
+  // Meta 안경: 공식 스토어 "모든 제품" 목록의 시작가·할인가(2027-01-01). 한정판(Starfire·Lisa 에디션)은 제외.
   {
     key: "adventurer", gen: "meta", name: "Adventurer", image: "/rayban/meta-adventurer.webp",
-    desc: "스탠다드·라지 두 가지 크기. Meta AI 안경 중 가장 낮은 시작 가격",
+    desc: "스탠다드·라지 두 가지 크기. 플러그인 케이스 구성 가격이에요",
+    // 충전 케이스 구성은 정가 ₩480,000, 할인가 ₩408,000부터.
+    saleDesc: "스탠다드·라지 두 가지 크기. 플러그인 케이스 구성 가격이며, 충전 케이스 구성은 15% 할인된 ₩408,000부터예요",
     price: 400000, salePrice: null,
-    url: `${OFFICIAL}/meta-glasses/adventurer-tortoise-brown/`,
+    url: `${OFFICIAL}/meta-glasses/adventurer-black-grey-with-plug-in-case/`,
   },
   {
     key: "capri", gen: "meta", name: "Capri", image: "/rayban/meta-capri.webp",
@@ -148,7 +150,7 @@ export default function Page() {
             {saleOn ? (
               <div className="hero-benefit">
                 <div className="hero-benefit-value">최대 {SALE.percent}% 할인</div>
-                <div className="hero-benefit-label">{SALE.endLabel}까지 · Ray-Ban Meta 2세대 · Meta 안경</div>
+                <div className="hero-benefit-label">할인 기간 연장 중 · Ray-Ban Meta 2세대 · Meta 안경</div>
               </div>
             ) : (
               <div className="hero-benefit">
@@ -173,7 +175,7 @@ export default function Page() {
           <span className="rbm-sale-text">
             <b>Ray-Ban Meta 2세대 {SALE.percent}% · Meta 안경 {salePercent(capriProduct)}% {SALE.name}</b>
             <span>
-              {won(featured.price)} → <strong>{won(featured.salePrice)}</strong> · {SALE.endLabel}까지
+              {won(featured.price)} → <strong>{won(featured.salePrice)}</strong> · 할인 기간 연장 중, 종료일은 미공지
             </span>
           </span>
           <span className="quest-arrow">→</span>
@@ -219,7 +221,7 @@ export default function Page() {
                     </div>
                     <div className="rbm-product-body">
                       <div className="rbm-product-name">{product.name}</div>
-                      <p>{product.desc}</p>
+                      <p>{(saleOn && product.saleDesc) || product.desc}</p>
                       <div className="rbm-product-price">
                         {onSale ? (
                           <>
@@ -343,7 +345,7 @@ export default function Page() {
             <div className="quest-step-num">3</div>
             <div>
               <h3>장바구니에 담고 결제</h3>
-              <p>{saleOn ? `${SALE.endLabel}까지는 할인가가 자동으로 적용돼요. ` : ""}무료 배송이며, 예상 배송일은 상품 페이지에서 확인할 수 있어요.</p>
+              <p>{saleOn ? "할인 기간에는 할인가가 자동으로 적용돼요. " : ""}무료 배송이며, 예상 배송일은 상품 페이지에서 확인할 수 있어요.</p>
             </div>
           </div>
           <div className="quest-step">
